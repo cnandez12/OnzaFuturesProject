@@ -76,34 +76,43 @@ class PostgresCryptoPilotQueue(unittest.TestCase):
         self.assertEqual((job["kind"], job["payload"]["side"], state), ("close", "LONG", "delivered"))
         self.assertEqual(self.rows(), [(sid, "entry", "delivered"), (sid, "close", "delivered")])
 
-    def test_busy_symbol_blocks_other_timeframes_until_the_first_signal_ends(self):
+    def test_first_policy_blocks_other_timeframes_until_the_first_signal_ends(self):
+        with patch.dict(os.environ, {**ENV, "CRYPTOPILOT_SAME_SYMBOL": "first"}):
+            config = settings()
+        configure(self.cur, True)
+        _, first = self.event("entry", timeframe="1H")
+        enqueue(self.cur, config, self.now)
+        self.deliver()
+        _, second = self.event("entry", timeframe="30M", stamp="1790559000500", direction="SHORT")
+        enqueue(self.cur, config, self.now)
+        self.assertEqual(self.rows()[-1], (second, "entry", "skipped"))
+        # El cierre de la señal que no se envió tampoco se envía.
+        self.event("close", timeframe="30M", stamp="1790559000500", direction="SHORT")
+        enqueue(self.cur, config, self.now)
+        self.assertEqual(self.rows()[-1], (second, "close", "skipped"))
+        # Cuando Onza da por terminada la primera (SL), el símbolo queda libre.
+        self.event("sl", timeframe="1H")
+        _, third = self.event("entry", timeframe="30M", stamp="1790559000900")
+        enqueue(self.cur, config, self.now)
+        self.assertEqual(self.rows()[-1], (third, "entry", "pending"))
+
+    def test_every_timeframe_of_a_symbol_is_sent_and_closed_on_its_own(self):
+        """Por defecto: 1H en compra y 30M en venta del mismo símbolo se envían las
+        dos, y el cierre de cada una lleva su propia señal."""
         configure(self.cur, True)
         _, first = self.event("entry", timeframe="1H")
         enqueue(self.cur, self.config, self.now)
         self.deliver()
         _, second = self.event("entry", timeframe="30M", stamp="1790559000500", direction="SHORT")
         enqueue(self.cur, self.config, self.now)
-        self.assertEqual(self.rows()[-1], (second, "entry", "skipped"))
-        # El cierre de la señal que no se envió tampoco se envía.
+        self.assertEqual(self.rows()[-1], (second, "entry", "pending"))
+        job, _ = self.deliver()
+        self.assertEqual((job["payload"]["timeframe"], job["payload"]["side"]), ("30M", "SHORT"))
         self.event("close", timeframe="30M", stamp="1790559000500", direction="SHORT")
         enqueue(self.cur, self.config, self.now)
-        self.assertEqual(self.rows()[-1], (second, "close", "skipped"))
-        # Cuando Onza da por terminada la primera (SL), el símbolo queda libre.
-        self.event("sl", timeframe="1H")
-        _, third = self.event("entry", timeframe="30M", stamp="1790559000900")
-        enqueue(self.cur, self.config, self.now)
-        self.assertEqual(self.rows()[-1], (third, "entry", "pending"))
-
-    def test_latest_policy_sends_every_entry(self):
-        with patch.dict(os.environ, {**ENV, "CRYPTOPILOT_SAME_SYMBOL": "latest"}):
-            config = settings()
-        configure(self.cur, True)
-        self.event("entry", timeframe="1H")
-        enqueue(self.cur, config, self.now)
-        self.deliver()
-        _, second = self.event("entry", timeframe="30M", stamp="1790559000500", direction="SHORT")
-        enqueue(self.cur, config, self.now)
-        self.assertEqual(self.rows()[-1], (second, "entry", "pending"))
+        job, state = self.deliver()
+        self.assertEqual((job["kind"], job["payload"]["external_id"], job["payload"]["side"], state),
+                         ("close", second, "SHORT", "delivered"))
 
     def test_a_close_never_overtakes_the_pending_entry_of_its_symbol(self):
         configure(self.cur, True)

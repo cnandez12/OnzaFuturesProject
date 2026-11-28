@@ -18,7 +18,11 @@ import requests
 ENTRY_URL = "https://trade.cryptopilot-ai.com/api/v1/signals/provider"
 CLOSE_URL = ENTRY_URL + "/close"
 ALL_TIMEFRAMES = ("15M", "30M", "1H", "4H")
-POLICIES = ("first", "latest")
+# all: se envían todas las entradas; cada temporalidad de un símbolo es una
+#      operación independiente en CryptoPilot.
+# first: mientras una señal enviada siga abierta, no se envían otras del símbolo.
+POLICIES = ("all", "first")
+TIMEFRAME = re.compile(r"^[0-9]{1,3}[MHDW]$")
 EXTERNAL_ID = re.compile(r"^[A-Za-z0-9._:\-]{1,80}$")
 
 
@@ -59,9 +63,9 @@ def settings() -> Settings:
     frames = frozenset(part.strip().upper() for part in raw.split(",") if part.strip())
     if not frames or not frames <= set(ALL_TIMEFRAMES):
         raise ValueError("CRYPTOPILOT_TIMEFRAMES admite 15M, 30M, 1H y 4H")
-    policy = os.getenv("CRYPTOPILOT_SAME_SYMBOL", "first").strip().lower()
+    policy = os.getenv("CRYPTOPILOT_SAME_SYMBOL", "all").strip().lower()
     if policy not in POLICIES:
-        raise ValueError("CRYPTOPILOT_SAME_SYMBOL debe ser first o latest")
+        raise ValueError("CRYPTOPILOT_SAME_SYMBOL debe ser all o first")
     return Settings(secret,
                     integer("CRYPTOPILOT_EXPIRES_MINUTES", 3, 1, 30),
                     integer("CRYPTOPILOT_CLOSE_EXPIRES_MINUTES", 15, 1, 120),
@@ -113,8 +117,15 @@ def adapt_entry(payload: dict) -> dict:
     rising = direction == "LONG"
     if not all((a < b) if rising else (a > b) for a, b in zip(levels, levels[1:])):
         raise ValueError("Niveles SL/TP incoherentes")
+    # La temporalidad decide qué hace CryptoPilot con la señal: la contraria de
+    # la MISMA temporalidad cierra la operación y abre la nueva; las de otras
+    # temporalidades del mismo símbolo conviven con ella.
+    timeframe = str(payload.get("timeframe", "")).upper()
+    if not TIMEFRAME.fullmatch(timeframe):
+        raise ValueError("Temporalidad invalida")
     return {"symbol": symbol, "side": direction, "entry": entry, "stop_loss": stop,
-            "take_profits": targets, "leverage": lev, "external_id": sid}
+            "take_profits": targets, "leverage": lev, "external_id": sid,
+            "timeframe": timeframe}
 
 
 def adapt_close(payload: dict) -> dict:

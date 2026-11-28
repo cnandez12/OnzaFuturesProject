@@ -9,7 +9,7 @@ Es un proceso aparte (`cryptopilot_worker.py`) con tablas propias (`cryptopilot_
 | Evento de Onza | Se envía a CryptoPilot | Destino |
 |---|---|---|
 | `entry` | Sí, como señal nueva | `POST https://trade.cryptopilot-ai.com/api/v1/signals/provider` |
-| `close` (señal contraria) | Sí, como cierre de ese símbolo y dirección | `POST .../api/v1/signals/provider/close` |
+| `close` (señal contraria) | Sí, como cierre de la operación de esa señal | `POST .../api/v1/signals/provider/close` |
 | `tp1`, `tp2`, `tp3`, `sl` | No | CryptoPilot coloca sus propios TP y SL en el exchange |
 
 ### Entrada
@@ -23,11 +23,18 @@ Es un proceso aparte (`cryptopilot_worker.py`) con tablas propias (`cryptopilot_
   "stop_loss": 98.0,
   "take_profits": [101.0, 102.0, 103.0],
   "leverage": 20,
-  "external_id": "ETHUSD.P_1H_1790559000000"
+  "external_id": "ETHUSD.P_1H_1790559000000",
+  "timeframe": "1H"
 }
 ```
 
 `symbol` va sin `.P` y en USDT; `external_id` es el `signalId` de Onza. Con él CryptoPilot reconoce un reintento y **no ejecuta la señal dos veces** (responde 200 con `duplicate: true`). El monto, el apalancamiento efectivo y el reparto entre TPs los define cada cliente en su panel de CryptoPilot.
+
+`timeframe` es la temporalidad de la alerta y va siempre: una entrada sin temporalidad válida no se envía. CryptoPilot la usa así:
+
+- **Cada temporalidad de un símbolo es una operación independiente.** Una compra de 15M y una venta de 30M del mismo símbolo conviven, cada una con su posición, su SL y sus TP.
+- **Señal contraria en la misma temporalidad:** CryptoPilot cierra la operación de esa temporalidad y abre la nueva.
+- **Misma dirección en otra temporalidad:** el exchange mantiene una sola posición por símbolo y dirección, así que CryptoPilot no abre una segunda; la señal queda registrada sin ejecutarse.
 
 ### Cierre
 
@@ -41,7 +48,7 @@ Es un proceso aparte (`cryptopilot_worker.py`) con tablas propias (`cryptopilot_
 }
 ```
 
-`side` hace que CryptoPilot cierre solo posiciones de esa dirección: un cierre que llegue tarde no toca la posición contraria abierta después.
+`external_id` hace que CryptoPilot cierre solo la operación que abrió **esa** señal; las demás temporalidades del símbolo siguen abiertas. `side` añade una segunda comprobación: un cierre que llegue tarde no toca la posición contraria.
 
 ## Reglas de seguridad
 
@@ -49,7 +56,7 @@ Es un proceso aparte (`cryptopilot_worker.py`) con tablas propias (`cryptopilot_
 - **Sin acumulados.** Al activar el canal, el corte queda en el último evento existente. Lo anterior nunca se envía. Pausar y reactivar descarta lo que estuviera esperando.
 - **Orden por símbolo.** Un cierre nunca adelanta a la entrada anterior de su mismo símbolo.
 - **Cierre solo de lo enviado.** Si la entrada de una señal no llegó a CryptoPilot (vencida, omitida o rechazada), su cierre tampoco se envía.
-- **Un símbolo, una señal** (`CRYPTOPILOT_SAME_SYMBOL=first`). CryptoPilot mantiene una sola posición por símbolo y cliente, y varias temporalidades del mismo símbolo pueden dar señal a la vez. Con `first`, mientras una señal enviada siga abierta en el registro de Onza (sin `tp3`, `sl` ni `close`), las entradas de otras temporalidades de ese símbolo no se envían. Con `latest` se envían todas: CryptoPilot ignora la que va en la misma dirección y **gira la posición** si va en la contraria.
+- **Todas las temporalidades** (`CRYPTOPILOT_SAME_SYMBOL=all`, por defecto). Se envían todas las entradas; qué se abre, qué convive y qué se gira lo decide CryptoPilot con la temporalidad (ver arriba). Con `first` se vuelve al modo restringido: mientras una señal enviada siga abierta en el registro de Onza (sin `tp3`, `sl` ni `close`), las entradas de otras temporalidades de ese símbolo no se envían.
 - **Secreto.** Se añade al cuerpo en el momento del envío. No se guarda en la base ni aparece en los logs.
 
 ## Variables
@@ -60,7 +67,7 @@ Es un proceso aparte (`cryptopilot_worker.py`) con tablas propias (`cryptopilot_
 | `CRYPTOPILOT_WEBHOOK_SECRET` | — | Debe ser igual al `WEBHOOK_SECRET` del servidor de CryptoPilot. |
 | `CRYPTOPILOT_EXPIRES_MINUTES` | `3` | 1 a 30. |
 | `CRYPTOPILOT_CLOSE_EXPIRES_MINUTES` | `15` | 1 a 120. |
-| `CRYPTOPILOT_SAME_SYMBOL` | `first` | `first` o `latest`. |
+| `CRYPTOPILOT_SAME_SYMBOL` | `all` | `all` o `first`. |
 | `CRYPTOPILOT_TIMEFRAMES` | `15M,30M,1H,4H` | Temporalidades que se envían. |
 | `CRYPTOPILOT_RATE_PER_MINUTE` | `60` | 1 a 100. El servidor admite 2 por segundo. |
 | `CRYPTOPILOT_URL` | — | Opcional; solo admite el endpoint de arriba. |

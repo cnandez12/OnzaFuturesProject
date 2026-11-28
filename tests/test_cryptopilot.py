@@ -59,7 +59,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(body, {
             "symbol": "ETHUSDT", "side": "LONG", "entry": 100.0, "stop_loss": 98.0,
             "take_profits": [101.0, 102.0, 103.0], "leverage": 20,
-            "external_id": "ETHUSD.P_1H_1790559000000",
+            "external_id": "ETHUSD.P_1H_1790559000000", "timeframe": "1H",
         })
 
     def test_short_entry_keeps_descending_targets(self):
@@ -95,7 +95,7 @@ class ContractTests(unittest.TestCase):
 class SettingsTests(unittest.TestCase):
     def test_defaults_are_conservative(self):
         cfg = config()
-        self.assertEqual((cfg.expires, cfg.close_expires, cfg.policy), (3, 15, "first"))
+        self.assertEqual((cfg.expires, cfg.close_expires, cfg.policy), (3, 15, "all"))
         self.assertEqual(cfg.timeframes, frozenset({"15M", "30M", "1H", "4H"}))
 
     def test_disabled_unless_explicitly_true(self):
@@ -114,7 +114,7 @@ class SettingsTests(unittest.TestCase):
             config(CRYPTOPILOT_URL="http://otro-host.example/api/v1/signals/provider")
 
     def test_invalid_options_are_rejected(self):
-        for override in ({"CRYPTOPILOT_TIMEFRAMES": "5M"}, {"CRYPTOPILOT_SAME_SYMBOL": "all"},
+        for override in ({"CRYPTOPILOT_TIMEFRAMES": "5M"}, {"CRYPTOPILOT_SAME_SYMBOL": "latest"},
                          {"CRYPTOPILOT_EXPIRES_MINUTES": "0"}, {"CRYPTOPILOT_EXPIRES_MINUTES": "abc"}):
             with self.subTest(override=override), self.assertRaises(ValueError):
                 config(**override)
@@ -217,15 +217,23 @@ class PlanTests(unittest.TestCase):
     def test_entry_that_already_moved_on_is_not_opened(self):
         self.assertEqual(self.decide(entry_payload(), advanced=True)["state"], "skipped")
 
-    def test_second_signal_on_a_busy_symbol_waits_out_by_default(self):
-        job = self.decide(entry_payload(timeframe="30M"), occupied_by="ETHUSD.P_1H_1790559000000")
+    def test_every_timeframe_of_a_symbol_is_sent_by_default(self):
+        """Cada temporalidad es una operación aparte: otra señal del símbolo no la bloquea."""
+        for direction in ("LONG", "SHORT"):
+            job = self.decide(entry_payload(timeframe="30M", direction=direction),
+                              occupied_by="ETHUSD.P_1H_1790559000000")
+            self.assertEqual((job["state"], job["payload"]["timeframe"]), ("pending", "30M"))
+
+    def test_first_policy_holds_back_other_signals_of_a_busy_symbol(self):
+        cfg = config(CRYPTOPILOT_SAME_SYMBOL="first")
+        job = self.decide(entry_payload(timeframe="30M"), cfg, occupied_by="ETHUSD.P_1H_1790559000000")
         self.assertEqual(job["state"], "skipped")
         self.assertIn("ocupado", job["detail"])
 
-    def test_latest_policy_lets_the_new_signal_through(self):
-        cfg = config(CRYPTOPILOT_SAME_SYMBOL="latest")
-        job = self.decide(entry_payload(timeframe="30M"), cfg, occupied_by="ETHUSD.P_1H_1790559000000")
-        self.assertEqual(job["state"], "pending")
+    def test_entry_without_a_valid_timeframe_is_not_sent(self):
+        payload = entry_payload()
+        payload["timeframe"] = ""
+        self.assertEqual(self.decide(payload)["state"], "failed")
 
     def test_timeframe_filter(self):
         cfg = config(CRYPTOPILOT_TIMEFRAMES="1H,4H")

@@ -80,6 +80,7 @@ EVENT_SQL = """SELECT e.id,e.signal_id,e.event_type,e.payload,e.received_at FROM
 ADVANCED_SQL = """SELECT 1 FROM tv_events WHERE signal_id=%s AND event_type<>'entry' AND state='applied' LIMIT 1"""
 
 # Otra señal del mismo símbolo cuya entrada pudo llegar a CryptoPilot y que Onza aún no da por terminada.
+# Solo se usa con CRYPTOPILOT_SAME_SYMBOL=first; por defecto (all) se envían todas las entradas.
 OCCUPIED_SQL = """SELECT d.signal_id FROM cryptopilot_deliveries d
  WHERE d.kind='entry' AND d.symbol=%s AND d.signal_id<>%s AND d.state IN %s
  AND NOT EXISTS(SELECT 1 FROM tv_events t WHERE t.signal_id=d.signal_id
