@@ -9,7 +9,7 @@ from __future__ import annotations
 import hmac
 import os
 
-from flask import Response, jsonify, request
+from flask import Response, jsonify, redirect, request
 
 OPEN_PATHS = frozenset({
     "/health", "/health/vorza", "/health/telegram", "/webhook/tradingview",
@@ -19,13 +19,29 @@ PUBLIC_DASHBOARD_HOSTS = frozenset({"cryptopilotai.up.railway.app"})
 READ_ONLY_PREFIXES = ("/static/", "/api/sim/", "/api/chart/", "/api/audit/", "/api/bitunix/")
 
 
+def public_read_enabled() -> bool:
+    """La lectura abierta del panel en su hostname público. Con
+    DASHBOARD_PUBLIC_READ=false ese hostname pide la misma credencial que el resto:
+    el panel se consulta entonces desde el centro de señales privado de CryptoPilot."""
+    return os.getenv("DASHBOARD_PUBLIC_READ", "true").strip().lower() != "false"
+
+
+def moved_url() -> str:
+    """Adónde enviar a quien abre el panel antiguo sin credencial (DASHBOARD_MOVED_URL)."""
+    target = os.getenv("DASHBOARD_MOVED_URL", "").strip()
+    return target if target.startswith("https://") else ""
+
+
 def install_dashboard_auth(app):
     @app.before_request
     def require_dashboard_password():
         host = request.host.partition(":")[0].lower()
-        if (host in PUBLIC_DASHBOARD_HOSTS and request.method in {"GET", "HEAD"}
-                and (request.path == "/" or request.path.startswith(READ_ONLY_PREFIXES))):
-            return None
+        if host in PUBLIC_DASHBOARD_HOSTS and request.method in {"GET", "HEAD"}:
+            if public_read_enabled():
+                if request.path == "/" or request.path.startswith(READ_ONLY_PREFIXES):
+                    return None
+            elif request.path == "/" and request.authorization is None and moved_url():
+                return redirect(moved_url(), code=302)
         if (request.path in OPEN_PATHS or request.path.startswith(OPEN_PREFIXES)
                 or request.method == "OPTIONS"):
             return None

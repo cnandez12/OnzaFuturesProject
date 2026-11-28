@@ -100,6 +100,40 @@ class PublicWebsiteTests(unittest.TestCase):
             self.assertEqual(self.get('/api/public/results', base_url=PANEL_HOST).status_code, 200)
             self.assertEqual(load.call_count, 1)
 
+    def test_public_dashboard_can_be_closed_and_points_to_its_new_home(self):
+        """Con DASHBOARD_PUBLIC_READ=false el panel deja de ser público."""
+        host = 'https://cryptopilotai.up.railway.app'
+        moved = 'https://trade.cryptopilot-ai.com/senales'
+        with patch.dict('os.environ', {'DASHBOARD_PUBLIC_READ': 'false', 'DASHBOARD_MOVED_URL': moved}):
+            home = self.get('/', base_url=host)
+            self.assertEqual((home.status_code, home.headers['Location']), (302, moved))
+            for path in ('/api/sim/open', '/api/audit/results', '/api/bitunix/tickers?symbols=BTCUSDT',
+                         '/static/js/api.js'):
+                self.assertEqual(self.get(path, base_url=host).status_code, 401, path)
+            # Con la credencial sigue funcionando, también en ese hostname.
+            self.assertEqual(self.get('/', base_url=host, auth=PANEL).status_code, 200)
+            # La API pública y el webhook no dependen de este interruptor.
+            with patch('public_results.load_public', return_value={'signals': []}):
+                self.assertEqual(self.get('/api/public/results', base_url=host).status_code, 200)
+            with receiver.app.test_request_context('/webhook/tradingview', method='POST', base_url=host):
+                self.assertIsNone(receiver.app.preprocess_request())
+        # Sin destino configurado, la portada pide la credencial en lugar de redirigir.
+        with patch.dict('os.environ', {'DASHBOARD_PUBLIC_READ': 'false', 'DASHBOARD_MOVED_URL': 'http://inseguro'}):
+            self.assertEqual(self.get('/', base_url=host).status_code, 401)
+
+    def test_public_site_can_redirect_to_its_new_address(self):
+        target = 'https://cryptopilot-ai.com/resultados/'
+        with patch.dict('os.environ', {'PUBLIC_WEBSITE_REDIRECT': target}):
+            home = self.get('/', base_url=self.origin)
+            self.assertEqual((home.status_code, home.headers['Location']), (302, target))
+            self.assertEqual(self.get('/index.html', base_url=self.origin).status_code, 302)
+            # Los datos públicos siguen disponibles; el resto del host no cambia.
+            with patch('public_results.load_public', return_value={'signals': []}):
+                self.assertEqual(self.get('/api/public/results', base_url=self.origin).status_code, 200)
+            self.assertEqual(self.get('/api/sim/open', base_url=self.origin).status_code, 404)
+        with patch.dict('os.environ', {'PUBLIC_WEBSITE_REDIRECT': 'javascript:alert(1)'}):
+            self.assertEqual(self.get('/', base_url=self.origin).status_code, 200)
+
     def test_extra_host_can_be_configured_without_catching_other_hosts(self):
         with patch.dict('os.environ', {'PUBLIC_WEBSITE_HOSTS': 'trade-onzafutures.up.railway.app, trade.onzafutures.com'}):
             self.assertEqual(self.get('/', base_url='https://trade.onzafutures.com').status_code, 200)

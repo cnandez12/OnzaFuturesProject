@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from flask import abort, request, send_from_directory
+from flask import abort, redirect, request, send_from_directory
 
 PUBLIC_FILES = frozenset({
     'index.html', 'app.js', 'signal-integrity.js', 'chart-adapter.js', 'fb-chart.js', 'experience.js',
@@ -34,6 +34,11 @@ def install_public_website(app):
         filename = 'index.html' if request.path == '/' else request.path.lstrip('/')
         if filename not in PUBLIC_FILES:
             abort(404)
+        # El sitio público se mudó: con PUBLIC_WEBSITE_REDIRECT la portada lleva a la
+        # dirección nueva. Sin la variable, todo sigue igual.
+        moved = os.getenv('PUBLIC_WEBSITE_REDIRECT', '').strip()
+        if filename == 'index.html' and moved.startswith('https://') and request.method in {'GET', 'HEAD'}:
+            return redirect(moved, code=302)
         if request.method not in {'GET', 'HEAD'}:
             abort(405)
         response = send_from_directory(directory, filename)
