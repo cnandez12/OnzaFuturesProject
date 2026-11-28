@@ -12,6 +12,7 @@ Una base PostgreSQL exclusiva y cuatro servicios desde la misma carpeta raíz, c
 | `onza-process` | `python worker.py process` | `DATABASE_URL`, `INITIAL_BALANCE`, `MARGIN_PER_TRADE` | No |
 | `onza-telegram` | `python worker.py telegram` | `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `DESTINATION_CHANNEL_ID`, opcional `FREE_CHANNEL_ID`, `TELEGRAM_APP_URL`, `ONZA_FREE_BLACKLIST` | No |
 | `onza-vorza` | `python vorza_worker.py` | `DATABASE_URL` y las `VORZA_*` | No |
+| `onza-cryptopilot` (opcional) | `python cryptopilot_worker.py` | `DATABASE_URL` y las `CRYPTOPILOT_*` | No |
 
 - `DATABASE_URL` como referencia al servicio de base, por ejemplo `${{Postgres.DATABASE_URL}}`.
 - Healthcheck solo en `onza-web`, en la ruta **`/health`**. No usar `/`: ahora pide contraseña y el healthcheck fallaría.

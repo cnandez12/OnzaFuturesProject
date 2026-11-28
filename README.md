@@ -10,6 +10,7 @@ El proyecto **no coloca órdenes ni lee ejecuciones reales**: todas las cifras s
 2. **Procesamiento.** `worker.py process` aplica cada evento a `trades` y, al cerrar, a `sim_track_record`, con parciales 40/40/20 y el stop original (`onza_processing.py`).
 3. **Telegram.** `worker.py telegram` publica en el canal principal: la entrada como texto y cada TP/SL/cierre como tarjeta en respuesta a su entrada. El mismo proceso lanza `telegram_channels.py`, que atiende el canal Free, el resumen diario y el semanal.
 4. **VORZA.** `vorza_worker.py` publica las entradas nuevas y los cierres por señal contraria. Ver `VORZA_DEPLOY.md`.
+   **CryptoPilot AI.** `cryptopilot_worker.py` envía las entradas nuevas y los cierres por señal contraria al webhook de CryptoPilot, que las ejecuta en las cuentas de sus clientes. Proceso y tablas propios. Ver `CRYPTOPILOT_DEPLOY.md`.
 5. **Consulta.** El panel interno en `/` (con contraseña) y el sitio público en su propio hostname.
 
 Cada etapa lee de PostgreSQL y ninguna espera a la siguiente: el receptor responde aunque Telegram o VORZA estén caídos.
@@ -32,6 +33,7 @@ Cada etapa lee de PostgreSQL y ninguna espera a la siguiente: el receptor respon
 | `bitunix_card.py`, `build_bitunix_card_templates.py`, `assets/` | Tarjetas de resultado y sus 50 plantillas |
 | `audit_scenarios.py`, `audit_reporting.py`, `audit_log.py` | Escenarios de auditoría, informe y logs |
 | `vorza_*.py` | Publicación en VORZA |
+| `cryptopilot_*.py` | Entrega a CryptoPilot AI |
 | `schema.sql`, `setup_db.py` | Esquema idempotente y su instalación |
 
 ## Configuración
