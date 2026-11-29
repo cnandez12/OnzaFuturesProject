@@ -94,6 +94,11 @@
     "classification": "Antes del inicio del historico",
     "first_received_utc": "2026-10-02 18:40:27.484883+00:00"
   },
+  "INJUSD.P_30M_1795863600000": {
+    "origin_bar_utc": "2026-11-28T11:00:00+00:00",
+    "classification": "Posterior al inicio del historico",
+    "first_received_utc": "2026-11-29 08:22:31.753748+00:00"
+  },
   "LTCUSD.P_30M_1790604000000": {
     "origin_bar_utc": "2026-09-28T14:00:00+00:00",
     "classification": "Antes del inicio del historico",
